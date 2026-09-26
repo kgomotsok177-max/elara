@@ -1,0 +1,4 @@
+{
+  "name": "elara",
+  "install": "if [ -f pyproject.toml ]; then python3 -m pip install --user -e \".[dev]\"; else echo \"No pyproject.toml at repo root; skipping Python install.\"; fi"
+}
