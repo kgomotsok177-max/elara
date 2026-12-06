@@ -1,0 +1,15 @@
+{
+  "$schema": "https://code.claude.com/schemas/marketplace.json",
+  "name": "elara-lro",
+  "description": "ELARA LRO skills for Claude Code and Claude.ai",
+  "owner": {
+    "name": "ELARA-CORTEX"
+  },
+  "plugins": [
+    {
+      "name": "elara-lro",
+      "source": "./",
+      "description": "Oracle-first integer LRO stack and Hermes improvement loop."
+    }
+  ]
+}

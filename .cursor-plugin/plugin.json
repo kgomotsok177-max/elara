@@ -1,0 +1,11 @@
+{
+  "name": "elara-lro",
+  "displayName": "ELARA LRO",
+  "version": "1.0.0",
+  "description": "Oracle-first integer/bitshift LRO skills for Elara Send lever 3 and flow-solve-api, plus the Hermes measure-patch-log loop.",
+  "author": {
+    "name": "ELARA-CORTEX"
+  },
+  "keywords": ["lro", "elara", "bitshift", "compression", "send"],
+  "skills": "./skills/"
+}

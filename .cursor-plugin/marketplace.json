@@ -1,0 +1,16 @@
+{
+  "name": "elara-lro",
+  "owner": {
+    "name": "ELARA-CORTEX"
+  },
+  "metadata": {
+    "description": "Oracle-first integer LRO skills for every Cursor session, Cloud Agent, and repo."
+  },
+  "plugins": [
+    {
+      "name": "elara-lro",
+      "source": "./",
+      "description": "Oracle-first integer/bitshift LRO stack and Hermes measure-patch-log loop."
+    }
+  ]
+}
