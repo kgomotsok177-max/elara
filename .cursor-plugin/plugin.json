@@ -2,7 +2,7 @@
   "name": "elara-lro",
   "displayName": "ELARA LRO",
   "version": "1.0.0",
-  "description": "Oracle-first integer/bitshift LRO skills for Elara Send lever 3 and flow-solve-api, plus the Hermes measure-patch-log loop.",
+  "description": "Oracle-first integer/bitshift LRO skills for Elara Send lever 3 and flow-solve-api, Hermes loop, and AST→NetworkX→Z3 codegraph.",
   "author": {
     "name": "ELARA-CORTEX"
   },

@@ -1,11 +1,12 @@
 # ELARA LRO skills (Cursor + Claude)
 
-Two skills, one plugin:
+Three skills, one plugin:
 
 | Skill | When |
 | --- | --- |
 | `lro-bitshift-optimisation-rust` | Integer LRO on Elara Send lever 3 or flow-solve-api |
 | `hermes-skill-improvement-loop` | After an LRO run: measure → patch → log → commit |
+| `elara-codegraph-networkx` | AST → NetworkX → Z3 (connected, orphans, call DAG, Markov CK, LRO min) |
 
 ## Cursor — every session, every repo, every Cloud Agent
 
