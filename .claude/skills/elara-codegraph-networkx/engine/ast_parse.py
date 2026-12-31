@@ -1,3 +1,9 @@
+# Project:   Elara Send
+# Owner:     ELARA-CORTEX, Mathematical Infrastructure for Complex Systems,
+#            Institute for Decision Systems & Number Theory
+# Module:    plugins/elara-lro/skills/elara-codegraph-networkx/engine/ast_parse.py
+# Purpose:   Extract functions and calls from Python, Rust and TypeScript sources.
+# Copyright: © 2026 ELARA-CORTEX. All rights reserved.
 """AST extractors: Python (stdlib ast), Rust (syn JSON or brace walk), TypeScript (lightweight)."""
 from __future__ import annotations
 
@@ -160,6 +166,15 @@ class FunctionIR:
     io_ops: int = 0
     cfg: list[tuple[str, str, str]] = field(default_factory=list)
     is_entry: bool = False
+    # Scope-resolved call layer (2026-12-06). None = legacy short-name resolution in graph_build.
+    # Each entry is [target, kind]: target is an exact function id, "sym:<module stem>:<name>" (imported),
+    # "meth:<name>" (method on a receiver of unknown type: every cone method of that name, over-approximate),
+    # or "ext:<name>" (outside the cone). kind "call" is a certain call; "may_call" is a reference or an
+    # over-approximate call. Cycle and LRO proofs read "call" only; reachability reads both, so the graph may
+    # keep code it cannot prove dead but never calls live code dead.
+    targets: list | None = None
+    entry_reason: str = ""
+    is_method: bool = False
 
 
 def _strip_rust_comments(src: str) -> str:
@@ -184,7 +199,180 @@ def _match_braces(src: str, open_at: int) -> int:
     return n - 1
 
 
+_PY_ENTRY_NAMES = {"main", "run", "encode", "decode", "certify", "collect"}
+
+
+def _own_nodes(root: ast.AST):
+    """Walk root's body without entering nested function or class bodies (those are their own nodes)."""
+    stack = list(ast.iter_child_nodes(root))
+    while stack:
+        n = stack.pop()
+        yield n
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            stack.extend(n.decorator_list)  # decorators and defaults run in the encloser; the body does not
+            stack.extend(d for d in n.args.defaults + n.args.kw_defaults if d is not None)
+            continue
+        if isinstance(n, ast.ClassDef):
+            stack.extend(n.decorator_list)
+            stack.extend(n.bases)
+            continue
+        stack.extend(ast.iter_child_nodes(n))  # lambdas and comprehensions run as part of the encloser
+
+
 def parse_python(path: Path, text: str | None = None) -> list[FunctionIR]:
+    """Scope-aware Python extractor (2026-12-06).
+
+    One FunctionIR per def, plus one '<module>' per file for module-level code (an entry: it runs on import).
+    Calls and references resolve through the def's lexical scope, its class (and local bases), the module,
+    and imports; anything else is external ('ext:') or an over-approximate method edge ('meth:', may_call).
+    """
+    text = text if text is not None else path.read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    P = path.as_posix()
+    defs: list[tuple[str, ast.AST, str | None, list[str]]] = []  # qual, node, class qual, enclosing fn quals
+    classes: dict[str, dict] = {}
+    imports: dict[str, tuple[str, str | None]] = {}  # alias -> (module stem, name; None = the module itself)
+
+    def collect(node: ast.AST, prefix: list[str], cls: str | None, fns: list[str]) -> None:
+        for ch in ast.iter_child_nodes(node):
+            if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                q = ".".join(prefix + [ch.name])
+                defs.append((q, ch, cls, list(fns)))
+                collect(ch, prefix + [ch.name], None, fns + [q])
+            elif isinstance(ch, ast.ClassDef):
+                q = ".".join(prefix + [ch.name])
+                classes[q] = {"bases": [_callname(b) for b in ch.bases], "name": ch.name}
+                collect(ch, prefix + [ch.name], q, fns)
+            elif isinstance(ch, ast.Import):
+                for a in ch.names:
+                    imports[a.asname or a.name.split(".")[0]] = (a.name.split(".")[-1], None)
+            elif isinstance(ch, ast.ImportFrom):
+                mod = (ch.module or "").split(".")[-1]
+                for a in ch.names:
+                    imports[a.asname or a.name] = (mod, a.name)
+            else:
+                collect(ch, prefix, cls, fns)
+
+    collect(tree, [], None, [])
+    quals = {q for q, *_ in defs}
+    methods_of = {c: {q.split(".")[-1] for q, _, cq, _ in defs if cq == c} for c in classes}
+    class_by_name: dict[str, str] = {}
+    for cq, c in classes.items():
+        class_by_name.setdefault(c["name"], cq)
+
+    def fid(q: str) -> str:
+        return f"{P}::{q}"
+
+    def method_in(cq: str | None, name: str, seen: set | None = None) -> str | None:
+        seen = set() if seen is None else seen
+        if not cq or cq in seen:
+            return None
+        seen.add(cq)
+        if name in methods_of.get(cq, set()):
+            return fid(f"{cq}.{name}")
+        for b in classes[cq]["bases"]:
+            hit = method_in(class_by_name.get(b.split(".")[-1]), name, seen)
+            if hit:
+                return hit
+        return None
+
+    def resolve_name(name: str, scope: list[str]) -> list[str]:
+        for s in reversed(scope):  # defs nested in the enclosing functions, innermost first
+            if f"{s}.{name}" in quals:
+                return [fid(f"{s}.{name}")]
+        if name in quals:
+            return [fid(name)]
+        if name in class_by_name:
+            init = method_in(class_by_name[name], "__init__")
+            return [init] if init else []
+        if name in imports and imports[name][1] is not None:
+            return [f"sym:{imports[name][0]}:{imports[name][1]}"]
+        return []
+
+    def resolve_attr(n: ast.Attribute, cls: str | None) -> list[str]:
+        v = n.value
+        if isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "super":
+            return [f"ext:super.{n.attr}"]
+        if isinstance(v, ast.Name):
+            if v.id in {"self", "cls"} and cls:
+                hit = method_in(cls, n.attr)
+                return [hit] if hit else [f"meth:{n.attr}"]
+            if v.id in class_by_name:
+                hit = method_in(class_by_name[v.id], n.attr)
+                if hit:
+                    return [hit]
+            if v.id in imports and imports[v.id][1] is None:
+                return [f"sym:{imports[v.id][0]}:{n.attr}"]
+        return [f"meth:{n.attr}"]
+
+    def scan(root: ast.AST, cls: str | None, scope: list[str]):
+        targets: list = []
+        calls: list[str] = []
+        reads: list[str] = []
+        writes: list[str] = []
+        callee_ids: set[int] = set()
+        io_ops = 0
+        own = list(_own_nodes(root))
+        for n in own:
+            if isinstance(n, ast.Call):
+                cn = _callname(n.func)
+                calls.append(cn)
+                if cn.split(".")[-1] in IO_NAMES or cn.split(".")[0] in IO_NAMES:
+                    io_ops += 1
+                callee_ids.add(id(n.func))
+                if isinstance(n.func, ast.Name):
+                    hit = resolve_name(n.func.id, scope)
+                    targets += [[t, "call"] for t in hit] or [[f"ext:{n.func.id}", "call"]]
+                elif isinstance(n.func, ast.Attribute):
+                    for t in resolve_attr(n.func, cls):
+                        targets.append([t, "may_call" if t.startswith("meth:") else "call"])
+            elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                reads.append(n.id)
+            elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                writes.append(n.id)
+        for n in own:  # a function used as a value may be called later (callbacks, Thread targets, maps)
+            if id(n) in callee_ids:
+                continue
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                targets += [[t, "may_call"] for t in resolve_name(n.id, scope)]
+            elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load):
+                targets += [[t, "may_call"] for t in resolve_attr(n, cls) if not t.startswith("ext:")]
+        return targets, calls, reads, writes, io_ops
+
+    out: list[FunctionIR] = []
+    for q, node, cls, fns in defs:
+        name = node.name  # type: ignore[attr-defined]
+        targets, calls, reads, writes, io_ops = scan(node, cls, fns + [q])
+        params = [a.arg for a in node.args.args]  # type: ignore[attr-defined]
+        reason = ""
+        if name in _PY_ENTRY_NAMES or name.startswith("test_"):
+            reason = "named entry"
+        elif node.decorator_list:  # type: ignore[attr-defined]
+            reason = "decorated (registered by its decorator)"
+        elif cls and name.startswith("__") and name.endswith("__") and name != "__init__":
+            reason = "dunder (called by the language)"
+        elif cls and any(b.split(".")[-1] not in class_by_name for b in classes[cls]["bases"] if b != "object"):
+            reason = "method of a class with an external base (framework callback)"
+        out.append(FunctionIR(
+            id=fid(q), name=name, lang="python", path=P, lineno=getattr(node, "lineno", 1), qual=q,
+            params=params, calls=calls, reads=reads, writes=writes,
+            stmt_count=max(1, sum(isinstance(n, ast.stmt) for n in _own_nodes(node))),
+            locals=max(1, len({w for w in writes if w not in params})), io_ops=io_ops,
+            cfg=_python_cfg(node), is_entry=bool(reason), targets=targets, entry_reason=reason,
+            is_method=cls is not None,
+        ))
+    targets, calls, reads, writes, io_ops = scan(tree, None, [])
+    out.append(FunctionIR(
+        id=fid("<module>"), name="<module>", lang="python", path=P, lineno=1, qual="<module>",
+        calls=calls, reads=reads, writes=writes,
+        stmt_count=max(1, sum(isinstance(n, ast.stmt) for n in _own_nodes(tree))), locals=1, io_ops=io_ops,
+        cfg=[("entry", "exit", "seq")], is_entry=True, targets=targets, entry_reason="module (runs on import)",
+    ))
+    return out
+
+
+def parse_python_legacy(path: Path, text: str | None = None) -> list[FunctionIR]:
+    """The original short-name extractor, kept for comparison (red arm of fixtures/check_fixtures.py)."""
     text = text if text is not None else path.read_text(encoding="utf-8")
     tree = ast.parse(text)
     out: list[FunctionIR] = []
@@ -452,13 +640,46 @@ def parse_syn_json(payload: dict) -> list[FunctionIR]:
     return out
 
 
+_JS_EXTRACT = Path(__file__).resolve().parent / "js_extract.cjs"
+
+
+def parse_javascript(path: Path) -> list[FunctionIR]:
+    """Scope-aware JavaScript extractor (2026-12-06): esprima AST via node, lexical scopes, references.
+
+    Raises when node or esprima is missing, so a run can never silently fall back to the regex walker."""
+    import subprocess
+
+    fix = f"run `npm install` in {_JS_EXTRACT.parent}"
+    try:
+        r = subprocess.run(["node", str(_JS_EXTRACT), str(path)], capture_output=True, text=True, encoding="utf-8")
+    except FileNotFoundError as e:
+        raise ParserMissing(f"JavaScript needs Node.js on the PATH; then {fix}") from e
+    if r.returncode != 0:
+        if "esprima not found" in r.stderr:
+            raise ParserMissing(f"JavaScript needs the acorn parser: {fix}")
+        raise RuntimeError(f"js_extract failed for {path}: {r.stderr.strip()[:400]}")
+    out = []
+    for fn in json.loads(r.stdout)["functions"]:
+        out.append(FunctionIR(
+            id=fn["id"], name=fn["name"], lang="javascript", path=fn["path"], lineno=int(fn["lineno"]),
+            qual=fn["qual"], calls=list(fn["calls"]), stmt_count=max(1, int(fn["stmt_count"])), locals=1,
+            io_ops=sum(1 for c in fn["calls"] if c in IO_NAMES),
+            cfg=[("entry", "body", "seq"), ("body", "exit", "seq")],
+            is_entry=bool(fn["is_entry"]), targets=[list(t) for t in fn["targets"]],
+            entry_reason=fn.get("entry_reason", ""),
+        ))
+    return out
+
+
 def parse_file(path: Path) -> list[FunctionIR]:
     suf = path.suffix.lower()
     if suf == ".py":
         return parse_python(path)
     if suf == ".rs":
         return parse_rust(path)
-    if suf in {".ts", ".tsx", ".js", ".jsx"}:
+    if suf in {".js", ".mjs", ".cjs"}:
+        return parse_javascript(path)
+    if suf in {".ts", ".tsx", ".jsx"}:
         return parse_typescript(path)
     return []
 
@@ -475,18 +696,28 @@ SKIP_DIRS = {
 }
 
 
-def walk_cone(root: Path) -> list[FunctionIR]:
+SOURCE_SUFFIXES = {".py", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
+
+
+class ParserMissing(RuntimeError):
+    """The JavaScript parser is not installed. The run stops: a skipped language must not read as a clean one."""
+
+
+def walk_cone(root: Path, unread: list[str] | None = None) -> list[FunctionIR]:
+    """Every function under root, which is a folder or one file. A file that does not parse is added to unread."""
     fns: list[FunctionIR] = []
-    for p in sorted(root.rglob("*")):
-        if not p.is_file():
+    files = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file())
+    for p in files:
+        if p != root and any(part in SKIP_DIRS for part in p.relative_to(root).parts):
             continue
-        if any(part in SKIP_DIRS for part in p.parts):
-            continue
-        if p.suffix.lower() in {".py", ".rs", ".ts", ".tsx"}:
+        if p.suffix.lower() in SOURCE_SUFFIXES:
             try:
                 fns.extend(parse_file(p))
-            except (SyntaxError, UnicodeDecodeError):
-                continue
+            except ParserMissing:
+                raise
+            except (SyntaxError, UnicodeDecodeError, RuntimeError) as e:
+                if unread is not None:
+                    unread.append(f"{p}: {str(e)[:200]}")
     return fns
 
 

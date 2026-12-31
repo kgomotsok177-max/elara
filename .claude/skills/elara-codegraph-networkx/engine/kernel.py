@@ -1,8 +1,14 @@
+# Project:   Elara Send
+# Owner:     ELARA-CORTEX, Mathematical Infrastructure for Complex Systems,
+#            Institute for Decision Systems & Number Theory
+# Module:    plugins/elara-lro/skills/elara-codegraph-networkx/engine/kernel.py
+# Purpose:   Three-node calling-layer kernel locked by kernel_spec.json for LRO verification.
+# Copyright: © 2026 ELARA-CORTEX. All rights reserved.
 """3-node calling-layer kernel.
 
 Specified by kernel_spec.json. Straight-line integer predicates only (no lists,
 no loops) so /elara-LRO-Math-verification can encode the body. NetworkX is not
-imported here — that is a gateway of the full engine, not of this lock.
+imported here: that is a gateway of the full engine, not of this lock.
 """
 
 

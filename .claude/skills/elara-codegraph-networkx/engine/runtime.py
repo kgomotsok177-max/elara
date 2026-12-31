@@ -1,3 +1,9 @@
+# Project:   Elara Send
+# Owner:     ELARA-CORTEX, Mathematical Infrastructure for Complex Systems,
+#            Institute for Decision Systems & Number Theory
+# Module:    plugins/elara-lro/skills/elara-codegraph-networkx/engine/runtime.py
+# Purpose:   Optional runtime layer: trace a fixture's run() into the NetworkX graph.
+# Copyright: © 2026 ELARA-CORTEX. All rights reserved.
 """Optional runtime layer: sys.settrace of a fixture's run() into NetworkX."""
 from __future__ import annotations
 

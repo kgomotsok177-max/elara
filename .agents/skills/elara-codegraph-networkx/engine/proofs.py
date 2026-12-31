@@ -1,3 +1,9 @@
+# Project:   Elara Send
+# Owner:     ELARA-CORTEX, Mathematical Infrastructure for Complex Systems,
+#            Institute for Decision Systems & Number Theory
+# Module:    plugins/elara-lro/skills/elara-codegraph-networkx/engine/proofs.py
+# Purpose:   Z3 certificates over the NetworkX layers: connectivity, orphans, cycles, LRO minimum.
+# Copyright: © 2026 ELARA-CORTEX. All rights reserved.
 """Z3 certificates over NetworkX layers. NetworkX is the store; Z3 is the proof."""
 from __future__ import annotations
 
@@ -290,15 +296,21 @@ def run_proofs(g: nx.MultiDiGraph) -> dict[str, Any]:
         # Public encode/decode style names already flagged; else first module-level.
         entries = {next(iter(internals.nodes()))}
 
+    # Certain calls only (2026-12-06): a may_call (a reference, or a method on a receiver of unknown type) is
+    # over-approximate. It keeps code reachable, so it counts for orphans and connectivity, but it must not
+    # manufacture a cycle or an LRO excess.
+    certain = nx.DiGraph()
+    certain.add_nodes_from(internals.nodes(data=True))
+    certain.add_edges_from((u, v, d) for u, v, d in internals.edges(data=True) if d.get("kind", "call") == "call")
     # Externals are gateways, not orphans of the product.
-    dag = prove_call_dag(internals)
+    dag = prove_call_dag(certain)
     orphans = prove_no_orphans(internals, entries)
     # Directed reachability is strict; also report weak connectivity of the undirected call cone.
     connected = prove_connected(internals, entries)
     weak = prove_connected_undirected(internals, entries)
     cfg_nodes, mat = cfg_counts(g)
     stochastic = prove_stochastic(cfg_nodes, mat)
-    lro = prove_lro_minimum(internals, entries)
+    lro = prove_lro_minimum(certain, entries)
 
     complete = all(
         [

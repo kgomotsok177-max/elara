@@ -32,7 +32,7 @@ is a magnitude. Ordering uses the exact cross-multiply.
 | Rust | brace/fn walk (optional `codegraph-extract` syn dump) |
 | TypeScript | function/const walk |
 
-Comments are stripped. Strings are not an AST in the TS/Rust walks — a residual
+Comments are stripped. Strings are not an AST in the TS/Rust walks, so a residual
 false call inside a string is a known gap and is listed in the witness if a
 fixture detects it.
 

@@ -1,7 +1,14 @@
+# Project:   Elara Send
+# Owner:     ELARA-CORTEX, Mathematical Infrastructure for Complex Systems,
+#            Institute for Decision Systems & Number Theory
+# Module:    plugins/elara-lro/skills/elara-codegraph-networkx/engine/graph_build.py
+# Purpose:   Port extracted functions into a four-layer NetworkX MultiDiGraph.
+# Copyright: © 2026 ELARA-CORTEX. All rights reserved.
 """Port FunctionIR into a NetworkX MultiDiGraph with four layers."""
 from __future__ import annotations
 
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 import networkx as nx
@@ -80,7 +87,49 @@ def build(functions: list[FunctionIR]) -> nx.MultiDiGraph:
             g.add_node(nid, kind="name", name=nm, parent=fn.id, layers=["dataflow"])
             g.add_edge(fn.id, nid, layer="dataflow", kind="write")
 
+    # Scope-resolved targets (2026-12-06): exact ids, imports by module stem, over-approximate methods.
+    by_stem_qual: dict[tuple[str, str], str] = {}
+    methods: dict[str, list[str]] = defaultdict(list)
     for fn in functions:
+        by_stem_qual[(Path(fn.path).stem, fn.qual)] = fn.id
+        if getattr(fn, "is_method", False):
+            methods[fn.name].append(fn.id)
+
+    def _external(short: str) -> str:
+        ext = f"external::{short}"
+        if ext not in g:
+            g.add_node(ext, kind="external", name=short, layers=["call"], is_entry=False, weight=1,
+                       stmt_count=1, locals=1, io_ops=0)
+        return ext
+
+    for fn in functions:
+        if fn.is_entry and getattr(fn, "entry_reason", ""):
+            g.nodes[fn.id]["entry_reason"] = fn.entry_reason
+        if getattr(fn, "targets", None) is None:
+            continue
+        for target, kind in fn.targets:
+            if target.startswith("sym:"):
+                _, stem, name = target.split(":", 2)
+                tid = by_stem_qual.get((stem, name))
+                tids = [tid] if tid else [_external(name)]
+            elif target.startswith("meth:"):
+                tids = methods.get(target[5:], [])  # receiver unknown: every cone method of that name
+                if not tids:
+                    continue
+            elif target.startswith("ext:"):
+                tids = [_external(target[4:])]
+            else:
+                tids = [target] if target in g else [_external(target.split("::")[-1])]
+            for tid in tids:
+                if tid == fn.id and kind != "call":
+                    continue  # a function naming itself as a value is not a call
+                g.add_edge(fn.id, tid, layer="call", kind=kind, callee=tid.split("::")[-1],
+                           resolved=not tid.startswith("external::"),
+                           weight=int(g.nodes[tid].get("weight", 1)))
+
+    for fn in functions:
+        if getattr(fn, "targets", None) is not None:
+            continue  # resolved above
         for cn in fn.calls:
             short = cn.split(".")[-1]
             targets = by_name.get(short, [])
@@ -155,6 +204,8 @@ def call_functions(g: nx.MultiDiGraph) -> nx.DiGraph:
         if data.get("layer") == "call" and u in h and v in h:
             if h.has_edge(u, v):
                 h[u][v]["weight"] = min(h[u][v].get("weight", 1), data.get("weight", 1))
+                if data.get("kind") == "call":  # a certain call dominates a may_call on the same pair
+                    h[u][v]["kind"] = "call"
             else:
                 h.add_edge(u, v, **data)
     return h
