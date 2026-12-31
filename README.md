@@ -1,4 +1,12 @@
-# ELARA LRO skills (Cursor + Claude)
+# ELARA plugins (Cursor + Claude + Codex)
+
+**Full catalog:** [PLUGINS.md](./PLUGINS.md) — all official ELARA plugin repos, install paths, and slash commands.
+
+**New consolidated bundle (2026-12):** [elara-bitshift-codegraph](https://github.com/kgomotsok177-max/elara-bitshift-codegraph) (bit-shift + codegraph engine + LRO commands + fleet installer).
+
+---
+
+# ELARA LRO skills (this repository)
 
 Three skills, one plugin:
 

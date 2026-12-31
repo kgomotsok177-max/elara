@@ -1,9 +1,9 @@
 {
   "$schema": "https://code.claude.com/schemas/marketplace.json",
-  "name": "elara-lro",
-  "description": "ELARA LRO skills for Claude Code and Claude.ai",
+  "name": "elara-plugins",
+  "description": "ELARA plugin hub — see PLUGINS.md for elara-bitshift-codegraph and related repos.",
   "owner": {
-    "name": "ELARA-CORTEX"
+    "name": "KDC Lekola / ELARA-CORTEX"
   },
   "plugins": [
     {
