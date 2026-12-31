@@ -1,0 +1,9 @@
+{
+  "name": "elara-codegraph-networkx-engine",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Optional acorn parser for elara-codegraph-networkx JS extraction",
+  "dependencies": {
+    "acorn": "^8.14.0"
+  }
+}
