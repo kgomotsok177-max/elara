@@ -1,0 +1,55 @@
+{
+  "entry": "certify",
+  "specification_source": "Codegraph LRO calling-layer contract (independent of NetworkX). 3-node unrolling of: call DAG, entry-reachability, no orphans, nonnegative CFG counts with positive row sums (time-homogeneous stochastic kernel ⇒ Chapman-Kolmogorov by associativity of matrix multiply over rationals), min-cost 0→2 covering under integer send-shaped weights w = cpu + 80*io + mem.",
+  "intent": "Return 1 exactly when a 3-node call graph is a DAG, every node is reachable from the declared entries, no non-entry has in-degree 0, every CFG row has positive integer mass, and the selected call edges are a minimum-cost covering of sink 2 from source 0. Return 0 otherwise. 100 GB/s is TARGET and is not an input.",
+  "result_type": "Int",
+  "types": {
+    "c01": "Int", "c02": "Int", "c10": "Int", "c12": "Int", "c20": "Int", "c21": "Int",
+    "e0": "Int", "e1": "Int", "e2": "Int",
+    "n00": "Int", "n01": "Int", "n02": "Int",
+    "n10": "Int", "n11": "Int", "n12": "Int",
+    "n20": "Int", "n21": "Int", "n22": "Int",
+    "w01": "Int", "w02": "Int", "w10": "Int", "w12": "Int", "w20": "Int", "w21": "Int"
+  },
+  "pre": [
+    "c01 >= 0", "c01 <= 1", "c02 >= 0", "c02 <= 1", "c10 >= 0", "c10 <= 1",
+    "c12 >= 0", "c12 <= 1", "c20 >= 0", "c20 <= 1", "c21 >= 0", "c21 <= 1",
+    "e0 >= 0", "e0 <= 1", "e1 >= 0", "e1 <= 1", "e2 >= 0", "e2 <= 1",
+    "n00 >= 0", "n01 >= 0", "n02 >= 0", "n10 >= 0", "n11 >= 0", "n12 >= 0",
+    "n20 >= 0", "n21 >= 0", "n22 >= 0",
+    "w01 >= 0", "w02 >= 0", "w10 >= 0", "w12 >= 0", "w20 >= 0", "w21 >= 0"
+  ],
+  "post": [
+    "(result == 1) == ((e0 == 1 or c10 == 1 or c20 == 1) and (e1 == 1 or c01 == 1 or c21 == 1) and (e2 == 1 or c02 == 1 or c12 == 1) and (not ((c01 == 1 and c10 == 1) or (c12 == 1 and c21 == 1) or (c20 == 1 and c02 == 1) or (c01 == 1 and c12 == 1 and c20 == 1) or (c02 == 1 and c21 == 1 and c10 == 1))) and ((n00 + n01 + n02) >= 1) and ((n10 + n11 + n12) >= 1) and ((n20 + n21 + n22) >= 1) and (e0 == 1) and ((c02 == 1) or (c01 == 1 and c12 == 1)) and ((c01 * w01 + c02 * w02 + c10 * w10 + c12 * w12 + c20 * w20 + c21 * w21) == (c02 * w02 if (c02 == 1 and ((not (c01 == 1 and c12 == 1)) or (w02 <= (w01 + w12)))) else ((w01 + w12) if (c01 == 1 and c12 == 1) else 0))) and (c10 == 0) and (c20 == 0) and (c21 == 0))"
+  ],
+  "gateways": {},
+  "lro_state": [
+    "c01", "c02", "c10", "c12", "c20", "c21",
+    "e0", "e1", "e2",
+    "n00", "n01", "n02", "n10", "n11", "n12", "n20", "n21", "n22",
+    "w01", "w02", "w10", "w12", "w20", "w21"
+  ],
+  "initial": [],
+  "invariants": [
+    "result == 0 or result == 1"
+  ],
+  "next": {},
+  "monotone": [
+    {
+      "input": "w02",
+      "output": 0,
+      "direction": "nonincreasing"
+    }
+  ],
+  "fuzz": {
+    "trials": 40,
+    "ranges": {
+      "c01": [0, 1], "c02": [0, 1], "c10": [0, 1], "c12": [0, 1], "c20": [0, 1], "c21": [0, 1],
+      "e0": [0, 1], "e1": [0, 1], "e2": [0, 1],
+      "n00": [0, 3], "n01": [0, 3], "n02": [0, 3], "n10": [0, 3], "n11": [0, 3], "n12": [0, 3],
+      "n20": [0, 3], "n21": [0, 3], "n22": [0, 3],
+      "w01": [0, 8], "w02": [0, 8], "w10": [0, 8], "w12": [0, 8], "w20": [0, 8], "w21": [0, 8]
+    }
+  },
+  "mutations": 8
+}
